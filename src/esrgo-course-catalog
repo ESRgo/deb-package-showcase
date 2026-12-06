@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  printf '%s\n' 'Usage: esrgo-course-catalog [list|order|--help]'
+  printf '%s\n' '  list    Print the sample course titles (default).'
+  printf '%s\n' '  order   Print the suggested study sequence.'
+}
+
+if [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 2
+fi
+
+command=${1:-list}
+case "$command" in
+  -h|--help) usage; exit 0 ;;
+  list|order) ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+data=${ESRGO_COURSE_DATA:-/usr/share/esrgo-course-catalog/courses.tsv}
+if [ ! -r "$data" ]; then
+  printf '%s\n' 'Course data is missing. Install esrgo-course-examples.' >&2
+  exit 1
+fi
+
+awk -F '\t' -v mode="$command" '
+  /^#/ || /^[[:space:]]*$/ { next }
+  NF != 3 || $1 !~ /^[1-9][0-9]*$/ || $1 + 0 <= previous || $2 == "" || $3 == "" {
+    printf "%s:%d: expected an increasing study step, course ID, and title\n", FILENAME, FNR > "/dev/stderr"
+    invalid = 1
+    exit 2
+  }
+  {
+    previous = $1 + 0
+    output[++count] = mode == "list" ? $3 : sprintf("%s. %s (%s)", $1, $3, $2)
+  }
+  END {
+    if (invalid) exit 2
+    if (count == 0) {
+      print "No courses found in " FILENAME > "/dev/stderr"
+      exit 1
+    }
+    for (i = 1; i <= count; i++) print output[i]
+  }
+' "$data"
